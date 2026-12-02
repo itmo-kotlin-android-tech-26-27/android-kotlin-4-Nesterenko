@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -63,6 +64,16 @@ fun ProfileScreen(
     val creator = state.creator
     Column(Modifier.fillMaxSize()) {
         StudioHeader("Профиль креатора", if (browsing) null else "Шаг 3 из 3", onBack)
+        if (state.isLoading) {
+            LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = ScreenPadding))
+            return@Column
+        }
+        if (state.readFailed) {
+            Column(Modifier.padding(ScreenPadding)) {
+                EmptyCard("Не удалось открыть бриф", "Попробуй открыть профиль ещё раз.", "К каталогу", onBack)
+            }
+            return@Column
+        }
         if ((!browsing && brief == null) || creator == null) {
             Column(Modifier.padding(ScreenPadding)) { EmptyCard("Профиль недоступен", "Вернись к каталогу и выбери креатора.", "К каталогу", onBack) }
             return@Column
@@ -136,6 +147,7 @@ fun ProfileScreen(
             }
         }
         ActionBar {
+            state.storageError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             when {
                 brief == null -> StudioButton("К каталогу", onBack, glyph = Glyph.BACK)
                 selected -> StudioButton("На главную", onHome)

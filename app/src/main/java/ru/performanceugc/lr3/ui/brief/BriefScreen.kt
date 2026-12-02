@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -22,6 +23,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import ru.performanceugc.lr3.domain.model.BriefField
 import ru.performanceugc.lr3.ui.common.ActionBar
+import ru.performanceugc.lr3.ui.common.EmptyCard
 import ru.performanceugc.lr3.ui.common.Ink
 import ru.performanceugc.lr3.ui.common.Muted
 import ru.performanceugc.lr3.ui.common.ScreenPadding
@@ -33,18 +35,34 @@ import ru.performanceugc.lr3.ui.common.studioCard
 @Composable
 fun BriefScreen(
     state: BriefUiState,
+    standalone: Boolean,
     onBack: () -> Unit,
     onUpdate: (BriefField, String) -> Unit,
     onExample: () -> Unit,
     onContinue: () -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
-        StudioHeader("Бриф", "Шаг 1 из 3", onBack)
+        val step = if (standalone || state.isEditing) null else "Шаг 1 из 3"
+        StudioHeader("Бриф", step, onBack)
+        if (state.isLoading) {
+            LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = ScreenPadding))
+            return@Column
+        }
+        if (state.isUnavailable) {
+            Column(Modifier.padding(ScreenPadding)) {
+                EmptyCard("Бриф недоступен", state.storageError.orEmpty(), "Назад", onBack)
+            }
+            return@Column
+        }
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(ScreenPadding),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text("Новый бриф", style = MaterialTheme.typography.headlineLarge, color = Ink)
+            Text(
+                if (state.isEditing) "Редактирование брифа" else "Новый бриф",
+                style = MaterialTheme.typography.headlineLarge,
+                color = Ink,
+            )
             Text("Расскажи о продукте и задай бюджет для одного видео.", color = Muted, style = MaterialTheme.typography.bodyMedium)
             Column(Modifier.fillMaxWidth().studioCard(24).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 BriefTextField("Название проекта", "Например, запуск новой линейки", state.input.title, BriefField.TITLE, state, onUpdate)
@@ -52,11 +70,22 @@ fun BriefScreen(
                 BriefTextField("Цель ролика", "Что важно показать в кадре?", state.input.goal, BriefField.GOAL, state, onUpdate)
                 BriefTextField("Бюджет за ролик", "12000", state.input.budget, BriefField.BUDGET, state, onUpdate)
             }
-            TextButton(onClick = onExample, contentPadding = PaddingValues(horizontal = 5.dp)) {
-                Text("Заполнить пример", style = MaterialTheme.typography.labelLarge)
+            if (!state.isEditing) {
+                TextButton(onClick = onExample, contentPadding = PaddingValues(horizontal = 5.dp)) {
+                    Text("Заполнить пример", style = MaterialTheme.typography.labelLarge)
+                }
             }
         }
-        ActionBar { StudioButton("Подобрать креатора", onContinue) }
+        ActionBar {
+            state.storageError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            val action = when {
+                state.isSaving -> "Сохраняем…"
+                state.isEditing -> "Сохранить изменения"
+                standalone -> "Сохранить бриф"
+                else -> "Подобрать креатора"
+            }
+            StudioButton(action, onContinue, enabled = !state.isSaving)
+        }
     }
 }
 
@@ -78,6 +107,7 @@ private fun BriefTextField(
         label = { Text(label) },
         placeholder = { Text(placeholder) },
         suffix = if (isBudget) ({ Text("₽") }) else null,
+        enabled = !state.isSaving,
         isError = error,
         supportingText = if (error) ({ Text(if (isBudget) "Введи положительную сумму в рублях" else "Заполни это поле") }) else null,
         singleLine = field != BriefField.GOAL,

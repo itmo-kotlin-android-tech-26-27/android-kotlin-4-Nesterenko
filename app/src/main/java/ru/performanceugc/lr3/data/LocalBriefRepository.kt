@@ -1,9 +1,15 @@
 package ru.performanceugc.lr3.data
 
 import android.content.SharedPreferences
+import androidx.room.withTransaction
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import org.json.JSONObject
+import kotlinx.coroutines.flow.map
+import ru.performanceugc.lr3.data.room.BriefDao
+import ru.performanceugc.lr3.data.room.BriefDatabase
+import ru.performanceugc.lr3.data.room.BriefEntity
+import ru.performanceugc.lr3.data.room.toEntity
+import ru.performanceugc.lr3.domain.BriefRules
 import ru.performanceugc.lr3.domain.model.Brief
 import ru.performanceugc.lr3.domain.model.BusinessProfile
 import ru.performanceugc.lr3.domain.model.Category
@@ -14,7 +20,37 @@ import ru.performanceugc.lr3.domain.model.Rubles
 
 internal class LocalBriefRepository(
     private val preferences: SharedPreferences,
+    private val database: BriefDatabase,
+    private val dao: BriefDao,
 ) : BriefRepository {
+    override val briefs = dao.observeAll().map { rows -> rows.map(BriefEntity::toBrief) }
+
+    override fun observeBrief(id: String) = dao.observeById(id).map { it?.toBrief() }
+
+    override suspend fun findBrief(id: String): Brief? = dao.findById(id)?.toBrief()
+
+    override suspend fun insertBrief(brief: Brief) {
+        dao.insert(brief.toEntity())
+    }
+
+    override suspend fun updateBrief(brief: Brief): Boolean = database.withTransaction {
+        val existing = dao.findById(brief.id) ?: return@withTransaction false
+        val selected = creators.find { it.id == existing.selectedCreatorId }
+        val selectedId = selected?.takeIf { BriefRules.fitsBudget(brief, it) }?.id
+        dao.update(brief.copy(selectedCreatorId = selectedId).toEntity()) != 0
+    }
+
+    override suspend fun selectCreator(briefId: String, creatorId: String): Boolean = database.withTransaction {
+        val creator = creators.find { it.id == creatorId } ?: return@withTransaction false
+        val brief = dao.findById(briefId)?.toBrief() ?: return@withTransaction false
+        if (!BriefRules.fitsBudget(brief, creator)) return@withTransaction false
+        dao.update(brief.copy(selectedCreatorId = creator.id).toEntity()) != 0
+    }
+
+    override suspend fun deleteBrief(id: String) {
+        dao.deleteById(id)
+    }
+
     override val creators = listOf(
         Creator(
             "sonya", "Соня Ким", "Санкт-Петербург", Category.BEAUTY, "VK Клипы",
@@ -119,37 +155,4 @@ internal class LocalBriefRepository(
         directory.value = businessList()
     }
 
-    private val currentBrief = MutableStateFlow(preferences.getString(LATEST_BRIEF, null)?.let(::brief))
-    override val latestBrief: StateFlow<Brief?> = currentBrief
-
-    override fun brief(id: String): Brief? {
-        val value = preferences.getString("brief:$id", null) ?: return null
-        val json = JSONObject(value)
-        return Brief(
-            id = id,
-            title = json.getString("title"),
-            product = json.getString("product"),
-            goal = json.getString("goal"),
-            budget = Rubles(json.getInt("budget")),
-            selectedCreatorId = json.optString("creator").takeIf(String::isNotEmpty),
-        )
-    }
-
-    override fun save(brief: Brief) {
-        val json = JSONObject()
-            .put("title", brief.title)
-            .put("product", brief.product)
-            .put("goal", brief.goal)
-            .put("budget", brief.budget.amount)
-            .put("creator", brief.selectedCreatorId)
-        preferences.edit()
-            .putString("brief:${brief.id}", json.toString())
-            .putString(LATEST_BRIEF, brief.id)
-            .apply()
-        currentBrief.value = brief
-    }
-
-
 }
-
-private const val LATEST_BRIEF = "latestBrief"

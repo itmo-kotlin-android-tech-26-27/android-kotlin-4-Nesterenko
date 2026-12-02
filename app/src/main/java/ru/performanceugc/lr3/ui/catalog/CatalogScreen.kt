@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -65,6 +66,16 @@ fun CatalogScreen(
 ) {
     Column(Modifier.fillMaxSize()) {
         StudioHeader(if (browsing) "Каталог" else "Подбор", if (browsing) null else "Шаг 2 из 3", onBack)
+        if (state.isLoading) {
+            LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = ScreenPadding))
+            return@Column
+        }
+        if (state.readFailed) {
+            Column(Modifier.padding(ScreenPadding)) {
+                EmptyCard("Не удалось открыть бриф", "Попробуй открыть его ещё раз.", "Назад", onBack)
+            }
+            return@Column
+        }
         val brief = state.brief
         if (!browsing && brief == null) {
             Column(Modifier.padding(ScreenPadding)) { EmptyCard("Бриф недоступен", "Вернись, чтобы открыть или создать бриф.", "Назад", onBack) }

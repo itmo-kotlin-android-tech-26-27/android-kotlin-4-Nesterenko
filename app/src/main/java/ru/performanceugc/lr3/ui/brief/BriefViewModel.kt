@@ -2,11 +2,15 @@ package ru.performanceugc.lr3.ui.brief
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.UUID
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import ru.performanceugc.lr3.data.BriefRepository
 import ru.performanceugc.lr3.domain.BriefRules
 import ru.performanceugc.lr3.domain.model.Brief
@@ -19,6 +23,7 @@ class BriefViewModel @Inject constructor(
     private val repository: BriefRepository,
     private val savedState: SavedStateHandle,
 ) : ViewModel() {
+    private val editId = savedState.get<String>(BRIEF_ID)
     private fun readInput() = BriefInput(
         title = savedState[BriefField.TITLE.name] ?: "",
         product = savedState[BriefField.PRODUCT.name] ?: "",
@@ -26,12 +31,49 @@ class BriefViewModel @Inject constructor(
         budget = savedState[BriefField.BUDGET.name] ?: "",
     )
 
-    private val mutableState = MutableStateFlow(BriefUiState(readInput()))
+    private val mutableState = MutableStateFlow(
+        BriefUiState(
+            input = readInput(),
+            isEditing = editId != null,
+            isLoading = editId != null && !savedState.contains(BriefField.TITLE.name),
+        ),
+    )
     val state: StateFlow<BriefUiState> = mutableState
+
+    init {
+        if (editId != null && state.value.isLoading) loadBrief(editId)
+    }
+
+    private fun loadBrief(id: String) {
+        viewModelScope.launch {
+            try {
+                val brief = repository.findBrief(id)
+                if (brief == null) {
+                    showUnavailable("Бриф уже удалён.")
+                    return@launch
+                }
+                savedState[BriefField.TITLE.name] = brief.title
+                savedState[BriefField.PRODUCT.name] = brief.product
+                savedState[BriefField.GOAL.name] = brief.goal
+                savedState[BriefField.BUDGET.name] = brief.budget.amount.toString()
+                mutableState.update { it.copy(input = readInput(), isLoading = false) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                showUnavailable("Не удалось открыть бриф. Попробуй вернуться к списку и открыть его снова.")
+            }
+        }
+    }
+
+    private fun showUnavailable(message: String) {
+        mutableState.update { it.copy(isLoading = false, isUnavailable = true, storageError = message) }
+    }
 
     fun update(field: BriefField, value: String) {
         savedState[field.name] = value
-        mutableState.value = BriefUiState(readInput(), state.value.invalidFields - field)
+        mutableState.update {
+            it.copy(input = readInput(), invalidFields = it.invalidFields - field, storageError = null)
+        }
     }
 
     fun fillExample() {
@@ -41,20 +83,42 @@ class BriefViewModel @Inject constructor(
         update(BriefField.BUDGET, "12000")
     }
 
-    fun submit(): String? {
-        val input = state.value.input
+    fun submit() {
+        val current = state.value
+        if (current.isLoading || current.isSaving || current.isUnavailable || current.savedBriefId != null) return
+        val input = current.input
         val invalid = BriefRules.invalidFields(input)
-        mutableState.value = BriefUiState(input, invalid)
-        if (invalid.isNotEmpty()) return null
+        mutableState.value = current.copy(invalidFields = invalid, storageError = null)
+        if (invalid.isNotEmpty()) return
 
         val budget = checkNotNull(BriefRules.parseBudget(input.budget))
-        val id = savedState.get<String>(BRIEF_ID) ?: UUID.randomUUID().toString()
-        val existing = repository.brief(id)
-        val candidate = Brief(id, input.title.trim(), input.product.trim(), input.goal.trim(), budget)
-        val selected = repository.creators.find { it.id == existing?.selectedCreatorId }
-        val selectedId = selected?.takeIf { BriefRules.fitsBudget(candidate, it) }?.id
-        repository.save(candidate.copy(selectedCreatorId = selectedId))
-        savedState[BRIEF_ID] = id
-        return id
+        val existingId = editId ?: savedState.get<String>(CREATED_BRIEF_ID)
+        val id = existingId ?: UUID.randomUUID().toString()
+        val brief = Brief(id, input.title.trim(), input.product.trim(), input.goal.trim(), budget)
+        mutableState.update { it.copy(isSaving = true) }
+        viewModelScope.launch {
+            try {
+                if (existingId == null) {
+                    repository.insertBrief(brief)
+                } else if (!repository.updateBrief(brief)) {
+                    showUnavailable("Бриф уже удалён.")
+                    return@launch
+                }
+                savedState[CREATED_BRIEF_ID] = id
+                mutableState.update { it.copy(savedBriefId = id) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                mutableState.update { it.copy(storageError = "Не удалось сохранить бриф. Попробуй ещё раз.") }
+            } finally {
+                mutableState.update { it.copy(isSaving = false) }
+            }
+        }
+    }
+
+    fun onSavedBriefOpened() {
+        mutableState.update { it.copy(savedBriefId = null) }
     }
 }
+
+private const val CREATED_BRIEF_ID = "createdBriefId"

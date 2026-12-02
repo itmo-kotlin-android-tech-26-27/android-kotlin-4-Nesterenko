@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "PerformanceUGC-LR3-Rebuild"
+rootProject.name = "PerformanceUGC-LR4"
 include(":app")

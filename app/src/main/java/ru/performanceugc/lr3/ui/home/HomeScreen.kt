@@ -54,6 +54,7 @@ fun HomeScreen(
     onBusinesses: () -> Unit,
     onAccount: () -> Unit,
     onNew: () -> Unit,
+    onBriefs: () -> Unit,
     onOpen: (String) -> Unit,
 ) {
     Column(
@@ -98,7 +99,10 @@ fun HomeScreen(
             HomeLink("Каталог бизнесов", onBusinesses, Modifier.weight(1f).heightIn(min = 76.dp))
             HomeLink("Мой бизнес", onAccount, Modifier.weight(1f).heightIn(min = 76.dp))
         }
-        HomeLink("Создать бриф", onNew, Modifier.fillMaxWidth())
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            HomeLink("Создать бриф", onNew, Modifier.weight(1f).heightIn(min = 76.dp))
+            HomeLink("Мои брифы", onBriefs, Modifier.weight(1f).heightIn(min = 76.dp))
+        }
         Text("Последний бриф", style = MaterialTheme.typography.titleLarge, color = Ink)
         if (brief == null) {
             Row(

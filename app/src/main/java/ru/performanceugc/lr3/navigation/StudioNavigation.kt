@@ -1,6 +1,7 @@
 package ru.performanceugc.lr3.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -10,6 +11,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import ru.performanceugc.lr3.domain.model.OWN_BUSINESS
+import ru.performanceugc.lr3.ui.brief.BriefListScreen
+import ru.performanceugc.lr3.ui.brief.BriefListViewModel
 import ru.performanceugc.lr3.ui.brief.BriefScreen
 import ru.performanceugc.lr3.ui.brief.BriefViewModel
 import ru.performanceugc.lr3.ui.business.BusinessDetails
@@ -26,7 +29,9 @@ import ru.performanceugc.lr3.ui.profile.ProjectScreen
 
 private const val HOME = "home"
 
-private const val BRIEF = "brief"
+private const val BRIEF = "brief?briefId={briefId}"
+
+private const val BRIEFS = "briefs"
 
 private const val CATALOG = "creators?briefId={briefId}"
 
@@ -44,16 +49,52 @@ internal fun StudioNavigation() {
                 onBrowse = { nav.navigate("creators") { launchSingleTop = true } },
                 onBusinesses = { nav.navigate("businesses") { launchSingleTop = true } },
                 onAccount = { nav.navigate("account") { launchSingleTop = true } },
-                onNew = { nav.navigate(BRIEF) { launchSingleTop = true } },
+                onNew = { nav.navigate("brief") { launchSingleTop = true } },
+                onBriefs = { nav.navigate(BRIEFS) { launchSingleTop = true } },
                 onOpen = { id -> nav.navigate("creators?briefId=$id") { launchSingleTop = true } },
             )
         }
-        composable(BRIEF) {
+        composable(BRIEFS) {
+            val model: BriefListViewModel = hiltViewModel()
+            val state by model.state.collectAsStateWithLifecycle()
+            BriefListScreen(
+                state = state,
+                onBack = { nav.popBackStack() },
+                onCreate = { nav.navigate("brief") { launchSingleTop = true } },
+                onEdit = { id -> nav.navigate("brief?briefId=$id") { launchSingleTop = true } },
+                onOpen = { id -> nav.navigate("creators?briefId=$id") { launchSingleTop = true } },
+                onDelete = model::delete,
+                onSort = model::sortByBudget,
+                onRetry = model::retry,
+            )
+        }
+        composable(BRIEF, arguments = listOf(navArgument(BRIEF_ID) {
+            type = NavType.StringType
+            nullable = true
+            defaultValue = null
+        })) {
             val model: BriefViewModel = hiltViewModel()
             val state by model.state.collectAsStateWithLifecycle()
-            BriefScreen(state, { nav.popBackStack() }, model::update, model::fillExample) {
-                model.submit()?.let { id -> nav.navigate("creators?briefId=$id") { launchSingleTop = true } }
+            val fromList = nav.previousBackStackEntry?.destination?.route == BRIEFS
+            val savedId = state.savedBriefId
+            LaunchedEffect(savedId) {
+                if (savedId != null) {
+                    model.onSavedBriefOpened()
+                    if (state.isEditing || fromList) {
+                        nav.popBackStack()
+                    } else {
+                        nav.navigate("creators?briefId=$savedId") { launchSingleTop = true }
+                    }
+                }
             }
+            BriefScreen(
+                state = state,
+                standalone = fromList,
+                onBack = { nav.popBackStack() },
+                onUpdate = model::update,
+                onExample = model::fillExample,
+                onContinue = model::submit,
+            )
         }
         composable(CATALOG, arguments = listOf(navArgument(BRIEF_ID) { type = NavType.StringType; nullable = true; defaultValue = null })) {
             val model: CatalogViewModel = hiltViewModel()

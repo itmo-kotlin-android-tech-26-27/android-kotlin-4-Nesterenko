@@ -7,4 +7,7 @@ data class ProfileUiState(
     val brief: Brief?,
     val creator: Creator?,
     val fitsBudget: Boolean,
+    val isLoading: Boolean = false,
+    val readFailed: Boolean = false,
+    val storageError: String? = null,
 )

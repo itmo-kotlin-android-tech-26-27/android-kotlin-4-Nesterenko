@@ -10,4 +10,6 @@ data class CatalogUiState(
     val query: String = "",
     val category: Category? = null,
     val budgetOnly: Boolean = true,
+    val isLoading: Boolean = false,
+    val readFailed: Boolean = false,
 )
